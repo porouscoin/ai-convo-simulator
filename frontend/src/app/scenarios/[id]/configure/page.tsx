@@ -58,8 +58,8 @@ export default function ConfigurePage({ params }: { params: Promise<{ id: string
     setSubmitting(true);
     setStartError("");
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
+    const { data: { session: authSession } } = await supabase.auth.getSession();
+    if (!authSession) {
       router.push("/login");
       return;
     }
@@ -73,7 +73,7 @@ export default function ConfigurePage({ params }: { params: Promise<{ id: string
         context,
         user_goal: userGoal,
       },
-      user.id
+      authSession.access_token
     );
 
     if (res.ok) {

@@ -1,14 +1,15 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from models.schemas import SessionCreate, SessionUpdate
 from db.supabase_client import get_supabase
+from auth import require_user, assert_owns_session
 from datetime import datetime, timezone
 
 router = APIRouter()
 
 
 @router.post("/sessions")
-def create_session(body: SessionCreate, user_id: str):
-    """Create a new conversation session."""
+def create_session(body: SessionCreate, user_id: str = Depends(require_user)):
+    """Create a new conversation session for the authenticated user."""
     db = get_supabase()
     result = db.table("sessions").insert({
         "user_id": user_id,
@@ -28,9 +29,15 @@ def create_session(body: SessionCreate, user_id: str):
 
 
 @router.patch("/sessions/{session_id}")
-def update_session(session_id: str, body: SessionUpdate):
-    """Mark a session as completed or abandoned."""
+def update_session(
+    session_id: str,
+    body: SessionUpdate,
+    user_id: str = Depends(require_user),
+):
+    """Mark the caller's own session as completed or abandoned."""
     db = get_supabase()
+    assert_owns_session(db, session_id, user_id)
+
     update_data: dict = {"status": body.status}
     if body.status in ("completed", "abandoned"):
         update_data["ended_at"] = datetime.now(timezone.utc).isoformat()
@@ -44,22 +51,19 @@ def update_session(session_id: str, body: SessionUpdate):
 
 
 @router.get("/sessions/{session_id}")
-def get_session(session_id: str):
-    """Get a session with its messages."""
+def get_session(session_id: str, user_id: str = Depends(require_user)):
+    """Get the caller's own session with its messages."""
     db = get_supabase()
-    session = db.table("sessions").select("*").eq("id", session_id).limit(1).execute()
-
-    if not session.data:
-        raise HTTPException(status_code=404, detail="Session not found")
+    session = assert_owns_session(db, session_id, user_id)
 
     messages = db.table("messages").select("*").eq("session_id", session_id).order("created_at").execute()
 
-    return {**session.data[0], "messages": messages.data or []}
+    return {**session, "messages": messages.data or []}
 
 
 @router.get("/sessions")
-def list_sessions(user_id: str):
-    """List all sessions for a user, most recent first."""
+def list_sessions(user_id: str = Depends(require_user)):
+    """List the authenticated user's sessions, most recent first."""
     db = get_supabase()
     result = (
         db.table("sessions")

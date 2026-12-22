@@ -1,20 +1,22 @@
 import json
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from models.schemas import FeedbackRequest
 from services.feedback_analyzer import build_feedback_prompt
 from services.groq_client import generate_feedback
 from db.supabase_client import get_supabase
+from auth import require_user, assert_owns_session
 
 router = APIRouter()
 
 
 @router.post("/feedback")
-async def create_feedback(request: FeedbackRequest):
+async def create_feedback(request: FeedbackRequest, user_id: str = Depends(require_user)):
     """
-    Generate post-conversation feedback and save it to Supabase.
+    Generate post-conversation feedback for the caller's own session and save it.
     Returns structured feedback JSON.
     """
     db = get_supabase()
+    session = assert_owns_session(db, request.session_id, user_id)
 
     # Check if feedback already exists for this session
     existing = db.table("feedback").select("id").eq("session_id", request.session_id).execute()
@@ -50,14 +52,7 @@ async def create_feedback(request: FeedbackRequest):
     except (json.JSONDecodeError, IndexError) as e:
         raise HTTPException(status_code=500, detail=f"Failed to parse feedback JSON: {str(e)} | Raw: {raw[:300]}")
 
-    # Get user_id from the session
-    session = db.table("sessions").select("user_id").eq("id", request.session_id).limit(1).execute()
-    if not session.data:
-        raise HTTPException(status_code=404, detail="Session not found")
-
-    user_id = session.data[0]["user_id"]
-
-    # Save to database
+    # Save to database (user_id comes from the verified token, via assert_owns_session)
     record = db.table("feedback").insert({
         "session_id": request.session_id,
         "user_id": user_id,
@@ -78,9 +73,10 @@ async def create_feedback(request: FeedbackRequest):
 
 
 @router.get("/feedback/{session_id}")
-def get_feedback(session_id: str):
-    """Retrieve saved feedback for a session. Returns 202 if still generating."""
+def get_feedback(session_id: str, user_id: str = Depends(require_user)):
+    """Retrieve saved feedback for the caller's own session. Returns 202 if still generating."""
     db = get_supabase()
+    assert_owns_session(db, session_id, user_id)
     # Use limit(1) instead of .single() so 0 rows doesn't raise an exception
     result = db.table("feedback").select("*").eq("session_id", session_id).limit(1).execute()
 
