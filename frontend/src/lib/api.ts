@@ -1,5 +1,15 @@
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/$/, "");
 
+// Every call that touches a user's data sends their Supabase access token.
+// The backend verifies it and decides who the caller is, so the browser can
+// never ask for another user's data by changing an id in the URL.
+function authHeaders(accessToken: string): HeadersInit {
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${accessToken}`,
+  };
+}
+
 export async function fetchScenarios(category?: string): Promise<Response> {
   const url = category
     ? `${API_URL}/api/scenarios?category=${category}`
@@ -20,83 +30,80 @@ export async function createSession(
     context: string;
     user_goal: string;
   },
-  userId: string
+  accessToken: string
 ): Promise<Response> {
-  return fetch(`${API_URL}/api/sessions?user_id=${userId}`, {
+  return fetch(`${API_URL}/api/sessions`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(accessToken),
     body: JSON.stringify(body),
   });
 }
 
 export async function updateSession(
   sessionId: string,
-  status: "completed" | "abandoned"
+  status: "completed" | "abandoned",
+  accessToken: string
 ): Promise<Response> {
   return fetch(`${API_URL}/api/sessions/${sessionId}`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(accessToken),
     body: JSON.stringify({ status }),
   });
 }
 
-export async function fetchSession(sessionId: string): Promise<Response> {
-  return fetch(`${API_URL}/api/sessions/${sessionId}`);
+export async function fetchSession(sessionId: string, accessToken: string): Promise<Response> {
+  return fetch(`${API_URL}/api/sessions/${sessionId}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
 }
 
-export async function fetchUserSessions(userId: string): Promise<Response> {
-  return fetch(`${API_URL}/api/sessions?user_id=${userId}`);
+export async function fetchUserSessions(accessToken: string): Promise<Response> {
+  return fetch(`${API_URL}/api/sessions`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
 }
 
-export function streamChat(body: {
-  session_id: string;
-  message: string;
-  conversation_history: Array<{ role: string; content: string }>;
-  scenario_title: string;
-  personality_type: string;
-  difficulty: string;
-  context: string;
-  user_goal: string;
-  language: "english" | "roman_urdu";
-}): EventSource {
-  // EventSource doesn't support POST, so we use fetch with streaming directly
-  // This returns a fetch response — the caller handles reading the stream
-  return null as unknown as EventSource; // placeholder type
-}
-
-export async function streamChatFetch(body: {
-  session_id: string;
-  message: string;
-  conversation_history: Array<{ role: string; content: string }>;
-  scenario_title: string;
-  personality_type: string;
-  difficulty: string;
-  context: string;
-  user_goal: string;
-  language: "english" | "roman_urdu";
-}): Promise<Response> {
+export async function streamChatFetch(
+  body: {
+    session_id: string;
+    message: string;
+    conversation_history: Array<{ role: string; content: string }>;
+    scenario_title: string;
+    personality_type: string;
+    difficulty: string;
+    context: string;
+    user_goal: string;
+    language: "english" | "roman_urdu";
+  },
+  accessToken: string
+): Promise<Response> {
   return fetch(`${API_URL}/api/chat`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(accessToken),
     body: JSON.stringify(body),
   });
 }
 
-export async function generateFeedback(body: {
-  session_id: string;
-  conversation_history: Array<{ role: string; content: string }>;
-  scenario_title: string;
-  personality_type: string;
-  user_goal: string;
-  language: "english" | "roman_urdu";
-}): Promise<Response> {
+export async function generateFeedback(
+  body: {
+    session_id: string;
+    conversation_history: Array<{ role: string; content: string }>;
+    scenario_title: string;
+    personality_type: string;
+    user_goal: string;
+    language: "english" | "roman_urdu";
+  },
+  accessToken: string
+): Promise<Response> {
   return fetch(`${API_URL}/api/feedback`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders(accessToken),
     body: JSON.stringify(body),
   });
 }
 
-export async function fetchFeedback(sessionId: string): Promise<Response> {
-  return fetch(`${API_URL}/api/feedback/${sessionId}`);
+export async function fetchFeedback(sessionId: string, accessToken: string): Promise<Response> {
+  return fetch(`${API_URL}/api/feedback/${sessionId}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
 }

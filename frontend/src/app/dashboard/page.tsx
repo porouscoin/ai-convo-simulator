@@ -37,9 +37,14 @@ export default async function DashboardPage() {
 
   if (!user) redirect("/login");
 
+  const {
+    data: { session: authSession },
+  } = await supabase.auth.getSession();
+  const accessToken = authSession?.access_token ?? "";
+
   let sessions: Session[] = [];
   try {
-    const res = await fetchUserSessions(user.id);
+    const res = await fetchUserSessions(accessToken);
     if (res.ok) sessions = await res.json();
   } catch {
     // silently fail — show empty state

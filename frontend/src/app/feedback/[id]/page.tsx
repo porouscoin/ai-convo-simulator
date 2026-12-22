@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { fetchFeedback, fetchSession } from "@/lib/api";
+import { createClient } from "@/lib/supabase/client";
 import type { FeedbackData, Session } from "@/lib/types";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -57,6 +58,13 @@ function List({ title, dot, items }: { title: string; dot: string; items: string
 }
 
 export default function FeedbackPage({ params }: { params: Promise<{ id: string }> }) {
+  const supabase = createClient();
+
+  async function getAccessToken(): Promise<string> {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token ?? "";
+  }
+
   const [sessionId, setSessionId] = useState<string>("");
   const [feedback, setFeedback] = useState<FeedbackData | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -65,7 +73,8 @@ export default function FeedbackPage({ params }: { params: Promise<{ id: string 
 
   const poll = useCallback(async (id: string) => {
     try {
-      const res = await fetchFeedback(id);
+      const token = await getAccessToken();
+      const res = await fetchFeedback(id, token);
       if (res.status === 202) {
         setTimeout(() => poll(id), 2500);
         return;
@@ -90,10 +99,11 @@ export default function FeedbackPage({ params }: { params: Promise<{ id: string 
   }, []);
 
   useEffect(() => {
-    params.then(({ id }) => {
+    params.then(async ({ id }) => {
       setSessionId(id);
       poll(id);
-      fetchSession(id)
+      const token = await getAccessToken();
+      fetchSession(id, token)
         .then((r) => r.json())
         .then(setSession)
         .catch(() => {});

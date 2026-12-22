@@ -1,0 +1,38 @@
+# Authorization regression check.
+#
+# Runs the backend authorization tests on every push and pull request that
+# touches the backend. These tests reproduce a real access-control hole that
+# was fixed (anonymous and cross-user access to another person's sessions,
+# chat and feedback). If anyone reintroduces it, this check goes red and the
+# pull request cannot be merged clean.
+name: security-regression
+
+on:
+  push:
+    paths:
+      - "backend/**"
+      - ".github/workflows/security-regression.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/security-regression.yml"
+
+jobs:
+  authorization:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run authorization regression tests
+        run: python -m pytest tests/ -q

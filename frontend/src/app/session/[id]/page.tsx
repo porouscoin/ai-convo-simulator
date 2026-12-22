@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { fetchSession, streamChatFetch, updateSession, generateFeedback } from "@/lib/api";
+import { createClient } from "@/lib/supabase/client";
 import type { Message, Session } from "@/lib/types";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,13 @@ function Them({ code, children }: { code: string; children: React.ReactNode }) {
 
 export default function SessionPage({ params }: { params: Promise<{ id: string }> }) {
   const router = useRouter();
+  const supabase = createClient();
+
+  async function getAccessToken(): Promise<string> {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token ?? "";
+  }
+
   const [sessionId, setSessionId] = useState<string>("");
   const [session, setSession] = useState<Session | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -38,9 +46,10 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
   const selectedLanguage = session?.language ?? "english";
 
   useEffect(() => {
-    params.then(({ id }) => {
+    params.then(async ({ id }) => {
       setSessionId(id);
-      fetchSession(id)
+      const token = await getAccessToken();
+      fetchSession(id, token)
         .then((res) => res.json())
         .then((data: Session) => {
           setSession(data);
@@ -68,6 +77,7 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
     setMessages(updatedHistory);
 
     try {
+      const token = await getAccessToken();
       const res = await streamChatFetch({
         session_id: sessionId,
         message: userMessage,
@@ -78,7 +88,7 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
         context: session.context,
         user_goal: session.user_goal,
         language: selectedLanguage,
-      });
+      }, token);
 
       if (!res.ok || !res.body) {
         throw new Error("Stream failed");
@@ -134,7 +144,8 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
     if (!session || ending) return;
     setEnding(true);
 
-    await updateSession(sessionId, "completed");
+    const token = await getAccessToken();
+    await updateSession(sessionId, "completed", token);
 
     // Kick off feedback generation in the background so it's ready when user lands on feedback page
     generateFeedback({
@@ -145,7 +156,7 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
       personality_type: session.personality_type,
       user_goal: session.user_goal,
       language: selectedLanguage,
-    });
+    }, token);
 
     router.push(`/feedback/${sessionId}?lang=${session?.language ?? "english"}`);
   }

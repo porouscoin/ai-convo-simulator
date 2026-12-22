@@ -1,22 +1,29 @@
 import json
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from models.schemas import ChatRequest
 from services.personality import build_system_prompt
 from services.groq_client import stream_chat_response
 from db.supabase_client import get_supabase
+from auth import require_user, assert_owns_session
 
 router = APIRouter()
 
 
 @router.post("/chat")
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, user_id: str = Depends(require_user)):
     """
     Streaming SSE endpoint. Sends the user's message to the AI persona
     and streams back the response token by token.
     Also persists both messages to Supabase.
+
+    The caller must own the session; otherwise the request is refused before
+    any model call, so a stranger cannot spend the project's AI quota.
     """
+    db = get_supabase()
+    assert_owns_session(db, request.session_id, user_id)
+
     system_prompt = build_system_prompt(
         scenario_title=request.scenario_title,
         personality_type=request.personality_type.value,
